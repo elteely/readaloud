@@ -1,7 +1,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  // Allow phones on the local network to load dev resources (HMR, etc.)
+  allowedDevOrigins: ['192.168.50.171', '192.168.50.199'],
 };
 
 export default nextConfig;
