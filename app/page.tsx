@@ -12,8 +12,17 @@ import type { TextBlock } from '@/lib/ocr/provider';
 
 type Status = 'idle' | 'loading' | 'ready' | 'speaking' | 'error';
 
+const SECRET_KEY = 'readaloud_secret';
+
+function getSavedSecret(): string | null {
+  try { return localStorage.getItem(SECRET_KEY); } catch { return null; }
+}
+
 export default function Home() {
   const containerRef = useRef<HTMLDivElement>(null);
+  const [secret, setSecret] = useState<string | null>(null);
+  const [secretInput, setSecretInput] = useState('');
+  const [secretError, setSecretError] = useState(false);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [blocks, setBlocks] = useState<TextBlock[]>([]);
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
@@ -23,6 +32,10 @@ export default function Home() {
   const [rate, setRate] = useState(0.75);
   const [skipPinyin, setSkipPinyin] = useState(false);
   const [containerSize, setContainerSize] = useState({ w: 0, h: 0 });
+
+  useEffect(() => {
+    setSecret(getSavedSecret());
+  }, []);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -54,8 +67,17 @@ export default function Home() {
 
     const form = new FormData();
     form.append('image', blob, 'photo.jpg');
-    fetch('/api/ocr', { method: 'POST', body: form })
+    fetch('/api/ocr', {
+      method: 'POST',
+      body: form,
+      headers: secret ? { 'x-app-secret': secret } : {},
+    })
       .then(async (res) => {
+        if (res.status === 401) {
+          localStorage.removeItem(SECRET_KEY);
+          setSecret(null);
+          throw new Error('Invalid passphrase');
+        }
         if (!res.ok) {
           const body = await res.json().catch(() => ({}));
           throw new Error(body.error ?? `OCR failed (${res.status})`);
@@ -133,6 +155,47 @@ export default function Home() {
     getTTSProvider().then((tts) => tts.stop());
     setStatus('ready');
     setActiveIndex(null);
+  }
+
+  // ── Lock screen ──────────────────────────────────────────────
+  if (!secret) {
+    return (
+      <main className="min-h-screen bg-amber-50 flex flex-col items-center justify-center gap-6 px-6 py-12">
+        <div className="text-center">
+          <h1 className="text-5xl font-bold text-red-600 mb-2">📖 读一读</h1>
+          <p className="text-gray-600 text-lg">Enter passphrase to continue</p>
+        </div>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const val = secretInput.trim();
+            if (!val) return;
+            localStorage.setItem(SECRET_KEY, val);
+            setSecret(val);
+            setSecretError(false);
+          }}
+          className="flex flex-col gap-3 w-full max-w-xs"
+        >
+          <input
+            type="password"
+            value={secretInput}
+            onChange={(e) => { setSecretInput(e.target.value); setSecretError(false); }}
+            placeholder="Passphrase"
+            className="border-2 border-gray-300 rounded-xl px-4 py-3 text-lg text-center focus:border-red-400 outline-none"
+            autoFocus
+          />
+          {secretError && (
+            <p className="text-red-500 text-sm text-center">Wrong passphrase. Try again.</p>
+          )}
+          <button
+            type="submit"
+            className="bg-red-500 hover:bg-red-600 text-white font-bold py-3 rounded-xl transition-colors"
+          >
+            Enter
+          </button>
+        </form>
+      </main>
+    );
   }
 
   // ── Home screen ──────────────────────────────────────────────
